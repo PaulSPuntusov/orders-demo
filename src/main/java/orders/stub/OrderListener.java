@@ -10,6 +10,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
 import java.time.Duration;
@@ -26,6 +27,7 @@ public class OrderListener implements AutoCloseable {
     public static final List<String> TOPICS = List.of("orders.created", "orders.paid", "orders.bulk");
 
     private static final String GROUP_ID = "orders-stub";
+    private static final long SHUTDOWN_TIMEOUT_MS = 5_000;
 
     private final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -33,6 +35,8 @@ public class OrderListener implements AutoCloseable {
     private final OrderWriter writer = new OrderWriter();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private Thread thread;
+    /** Нужен, чтобы разбудить poll() из чужого потока: wakeup() — единственный потокобезопасный метод консьюмера. */
+    private volatile KafkaConsumer<String, String> consumer;
 
     public OrderListener(OrderStore store) {
         this.store = store;
@@ -48,19 +52,28 @@ public class OrderListener implements AutoCloseable {
     }
 
     private void poll() {
-        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(consumerProps())) {
-            consumer.subscribe(TOPICS);
+        try (KafkaConsumer<String, String> current = new KafkaConsumer<>(consumerProps())) {
+            consumer = current;
+            current.subscribe(TOPICS);
             System.out.println("Заглушка слушает топики: " + TOPICS);
             while (running.get()) {
-                ConsumerRecords<String, String> records = consumer.poll(Duration.ofSeconds(1));
-                for (ConsumerRecord<String, String> record : records) {
-                    handle(record);
+                try {
+                    ConsumerRecords<String, String> records = current.poll(Duration.ofSeconds(1));
+                    for (ConsumerRecord<String, String> record : records) {
+                        handle(record);
+                    }
+                } catch (WakeupException stopping) {
+                    break; // штатная остановка: close() разбудил poll()
                 }
             }
+            // выходим из блока с неприрванным потоком, поэтому close() успевает
+            // закрыть fetch-сессии и корректно покинуть группу
         } catch (Exception e) {
             if (running.get()) {
                 System.err.println("Слушатель остановлен из-за ошибки: " + e.getMessage());
             }
+        } finally {
+            consumer = null;
         }
     }
 
@@ -119,11 +132,25 @@ public class OrderListener implements AutoCloseable {
         return props;
     }
 
+    /**
+     * Остановка через wakeup(), а не interrupt(): прерванный поток не может выполнить
+     * сетевой обмен, которым сопровождается закрытие консьюмера, и падает с InterruptException.
+     */
     @Override
     public void close() {
-        running.set(false);
+        if (!running.compareAndSet(true, false)) {
+            return;
+        }
+        KafkaConsumer<String, String> current = consumer;
+        if (current != null) {
+            current.wakeup();
+        }
         if (thread != null) {
-            thread.interrupt();
+            try {
+                thread.join(SHUTDOWN_TIMEOUT_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 }
