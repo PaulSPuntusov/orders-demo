@@ -1,0 +1,21 @@
+# Конфигурация стенда. Значения ${ENV} подставляются из переменных окружения,
+# список — в .env.example.
+
+db:
+  driver-class-name: org.postgresql.Driver
+  url: ${DB_URL}
+  username: ${DB_USERNAME}
+  password: ${DB_PASSWORD}
+
+kafka:
+  bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+  security-protocol: ${KAFKA_SECURITY_PROTOCOL}
+  trust-store-location: ${KAFKA_TRUSTSTORE_LOCATION}
+  trust-store-password: ${KAFKA_TRUSTSTORE_PASSWORD}
+  key-store-location: ${KAFKA_KEYSTORE_LOCATION}
+  key-store-password: ${KAFKA_KEYSTORE_PASSWORD}
+  key-password: ${KAFKA_KEY_PASSWORD}
+
+sftp:
+  host: localhost
+  password: ${SFTP_PASSWORD}

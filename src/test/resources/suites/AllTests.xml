@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="OrdersDemo" verbose="1">
+    <test name="Demo stand">
+        <classes>
+            <class name="orders.StubStateTest"/>
+            <class name="orders.OrderCreationTest"/>
+            <class name="orders.OrderReviewTest"/>
+            <class name="orders.OrderPaymentTest"/>
+            <class name="orders.BulkOrdersTest"/>
+            <class name="orders.ShipmentTest"/>
+        </classes>
+    </test>
+</suite>
