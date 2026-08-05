@@ -20,38 +20,59 @@ public final class SftpUploader {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
+    /**
+     * Клиент один на весь прогон. Поднимать его на каждую загрузку нельзя:
+     * остановка клиента гасит его nio-потоки и гонится с досылкой последних пакетов,
+     * а сервер видит это как обрыв соединения и пишет предупреждение в лог.
+     */
+    private static SshClient client;
+
     private SftpUploader() {
     }
 
-    public static void upload(String fileName, String content) {
-        try (SshClient client = SshClient.setUpDefaultClient()) {
+    private static synchronized SshClient client() {
+        if (client == null) {
+            SshClient created = SshClient.setUpDefaultClient();
             // Сервер поднят этим же процессом на localhost, а ключ хоста генерируется
             // при первом запуске — проверять нечего. Свой верификатор вместо
             // AcceptAllServerKeyVerifier: тот пишет предупреждение на каждое соединение.
-            client.setServerKeyVerifier((session, address, key) -> true);
-            client.start();
+            created.setServerKeyVerifier((session, address, key) -> true);
+            created.start();
+            client = created;
+        }
+        return client;
+    }
 
-            String host = AppConfig.get().getSftp().host();
-            try (ClientSession session = client.connect(SftpServer.USER, host, SftpServer.PORT)
-                    .verify(TIMEOUT)
-                    .getSession()) {
+    /** Вызывается при остановке стенда, до того как гасится сам SFTP-сервер. */
+    public static synchronized void shutdown() {
+        if (client != null) {
+            client.stop();
+            client = null;
+        }
+    }
 
-                session.addPasswordIdentity(AppConfig.get().getSftp().plainPassword());
-                session.auth().verify(TIMEOUT);
+    public static void upload(String fileName, String content) {
+        String host = AppConfig.get().getSftp().host();
+        try (ClientSession session = client().connect(SftpServer.USER, host, SftpServer.PORT)
+                .verify(TIMEOUT)
+                .getSession()) {
 
-                String remote = SftpServer.SHIPMENT_IN.resolve(fileName).toString().replace('\\', '/');
-                try (SftpClient sftp = SftpClientFactory.instance().createSftpClient(session);
-                     OutputStream out = sftp.write(remote,
-                             SftpClient.OpenMode.Create,
-                             SftpClient.OpenMode.Write,
-                             SftpClient.OpenMode.Truncate)) {
-                    out.write(content.getBytes(StandardCharsets.UTF_8));
-                }
+            session.addPasswordIdentity(AppConfig.get().getSftp().plainPassword());
+            session.auth().verify(TIMEOUT);
 
-                // прощаемся по протоколу: без этого сервер видит обрыв сокета
-                // и пишет в лог предупреждение об оборванной сессии
-                session.disconnect(SshConstants.SSH2_DISCONNECT_BY_APPLICATION, "накладная загружена");
+            String remote = SftpServer.SHIPMENT_IN.resolve(fileName).toString().replace('\\', '/');
+            try (SftpClient sftp = SftpClientFactory.instance().createSftpClient(session);
+                 OutputStream out = sftp.write(remote,
+                         SftpClient.OpenMode.Create,
+                         SftpClient.OpenMode.Write,
+                         SftpClient.OpenMode.Truncate)) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
             }
+
+            // прощаемся по протоколу и дожидаемся, пока сессия действительно закроется:
+            // без ожидания следующий шаг может дёрнуть сокет раньше времени
+            session.disconnect(SshConstants.SSH2_DISCONNECT_BY_APPLICATION, "накладная загружена");
+            session.close(false).await(TIMEOUT);
         } catch (Exception e) {
             throw new IllegalStateException("Не загрузили " + fileName + " по SFTP", e);
         }

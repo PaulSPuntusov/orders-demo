@@ -6,6 +6,7 @@ import orders.model.Customer;
 import orders.stub.ShipmentStub;
 import orders.stub.SftpServer;
 import orders.stub.StubApplication;
+import orders.support.SftpUploader;
 import org.testng.annotations.AfterSuite;
 import org.testng.annotations.BeforeSuite;
 
@@ -58,6 +59,8 @@ public class BaseTest {
 
     @AfterSuite(alwaysRun = true)
     public void tearDown() {
+        // порядок важен: сначала уходят клиенты, потом гаснут серверы
+        SftpUploader.shutdown();
         ShipmentStub.stop();
         SftpServer.stop();
         StubApplication.stop();
