@@ -4,6 +4,8 @@ target/
 !**/src/test/**/target/
 allure-results
 allure-report
+# сюда allure-maven распаковывает скачанный генератор отчётов
+.allure/
 
 ### IntelliJ IDEA ###
 .idea/modules.xml

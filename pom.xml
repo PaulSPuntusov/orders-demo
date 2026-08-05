@@ -16,8 +16,11 @@
 
         <!-- перекрывается из командной строки: -Dsuite.file=... -->
         <suite.file>src/test/resources/suites/AllTests.xml</suite.file>
-        <allure.results.directory>target/allure-results</allure.results.directory>
+        <!-- абсолютный путь: surefire передаёт его в JVM тестов, allure-maven читает то же свойство,
+             но разрешает относительные пути от target — вышло бы target/target/allure-results -->
+        <allure.results.directory>${project.build.directory}/allure-results</allure.results.directory>
 
+        <allure.version>2.29.1</allure.version>
         <spring-boot.version>3.5.3</spring-boot.version>
         <aspectj.version>1.9.24</aspectj.version>
         <lombok.version>1.18.38</lombok.version>
@@ -42,7 +45,7 @@
         <dependency>
             <groupId>io.qameta.allure</groupId>
             <artifactId>allure-testng</artifactId>
-            <version>2.29.1</version>
+            <version>${allure.version}</version>
         </dependency>
         <dependency>
             <groupId>org.aspectj</groupId>
@@ -125,6 +128,14 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+            </plugin>
+
+            <!-- Сборка отчёта: mvnw allure:report (сгенерировать) или allure:serve (открыть в браузере).
+                 Генератор плагин скачивает сам, отдельно ставить Allure CLI не нужно. -->
+            <plugin>
+                <groupId>io.qameta.allure</groupId>
+                <artifactId>allure-maven</artifactId>
+                <version>2.15.2</version>
             </plugin>
 
             <plugin>
