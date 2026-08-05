@@ -96,12 +96,7 @@
             <version>${jackson.version}</version>
         </dependency>
 
-        <!-- SFTP: клиент (jsch) и локальный сервер (Apache MINA SSHD) -->
-        <dependency>
-            <groupId>com.jcraft</groupId>
-            <artifactId>jsch</artifactId>
-            <version>0.1.55</version>
-        </dependency>
+        <!-- SFTP: локальный сервер и клиент тестов, обе стороны на Apache MINA SSHD -->
         <dependency>
             <groupId>org.apache.sshd</groupId>
             <artifactId>sshd-core</artifactId>

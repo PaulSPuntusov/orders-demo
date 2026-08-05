@@ -1,43 +1,59 @@
 package orders.support;
 
-import com.jcraft.jsch.ChannelSftp;
-import com.jcraft.jsch.JSch;
-import com.jcraft.jsch.Session;
 import orders.config.AppConfig;
 import orders.stub.SftpServer;
+import org.apache.sshd.client.SshClient;
+import org.apache.sshd.client.session.ClientSession;
+import org.apache.sshd.common.SshConstants;
+import org.apache.sshd.sftp.client.SftpClient;
+import org.apache.sshd.sftp.client.SftpClientFactory;
 
-import java.io.ByteArrayInputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
-/** Кладёт накладную на локальный SFTP — тот путь, которым в бою пользуется склад. */
+/**
+ * Кладёт накладную на локальный SFTP — тот путь, которым в бою пользуется склад.
+ * Клиент из того же Apache MINA SSHD, что и сервер: обе стороны корректно закрывают сессию.
+ */
 public final class SftpUploader {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     private SftpUploader() {
     }
 
     public static void upload(String fileName, String content) {
-        Session session = null;
-        ChannelSftp channel = null;
-        try {
-            JSch jsch = new JSch();
-            session = jsch.getSession(SftpServer.USER, AppConfig.get().getSftp().host(), SftpServer.PORT);
-            session.setPassword(AppConfig.get().getSftp().plainPassword());
-            session.setConfig("StrictHostKeyChecking", "no");
-            session.connect(10_000);
+        try (SshClient client = SshClient.setUpDefaultClient()) {
+            // Сервер поднят этим же процессом на localhost, а ключ хоста генерируется
+            // при первом запуске — проверять нечего. Свой верификатор вместо
+            // AcceptAllServerKeyVerifier: тот пишет предупреждение на каждое соединение.
+            client.setServerKeyVerifier((session, address, key) -> true);
+            client.start();
 
-            channel = (ChannelSftp) session.openChannel("sftp");
-            channel.connect(10_000);
-            channel.cd(SftpServer.SHIPMENT_IN.toString());
-            channel.put(new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8)), fileName);
+            String host = AppConfig.get().getSftp().host();
+            try (ClientSession session = client.connect(SftpServer.USER, host, SftpServer.PORT)
+                    .verify(TIMEOUT)
+                    .getSession()) {
+
+                session.addPasswordIdentity(AppConfig.get().getSftp().plainPassword());
+                session.auth().verify(TIMEOUT);
+
+                String remote = SftpServer.SHIPMENT_IN.resolve(fileName).toString().replace('\\', '/');
+                try (SftpClient sftp = SftpClientFactory.instance().createSftpClient(session);
+                     OutputStream out = sftp.write(remote,
+                             SftpClient.OpenMode.Create,
+                             SftpClient.OpenMode.Write,
+                             SftpClient.OpenMode.Truncate)) {
+                    out.write(content.getBytes(StandardCharsets.UTF_8));
+                }
+
+                // прощаемся по протоколу: без этого сервер видит обрыв сокета
+                // и пишет в лог предупреждение об оборванной сессии
+                session.disconnect(SshConstants.SSH2_DISCONNECT_BY_APPLICATION, "накладная загружена");
+            }
         } catch (Exception e) {
             throw new IllegalStateException("Не загрузили " + fileName + " по SFTP", e);
-        } finally {
-            if (channel != null) {
-                channel.disconnect();
-            }
-            if (session != null) {
-                session.disconnect();
-            }
         }
     }
 

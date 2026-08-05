@@ -31,7 +31,7 @@ public final class Repository {
                     .setProperty("hibernate.connection.url", db.url())
                     .setProperty("hibernate.connection.username", db.username())
                     .setProperty("hibernate.connection.password", db.password())
-                    .setProperty("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect")
+                    // диалект Hibernate определяет сам по драйверу, явное указание он же и ругает
                     .setProperty("hibernate.hbm2ddl.auto", "none")
                     .setProperty("hibernate.show_sql", "false")
                     .addAnnotatedClass(Customer.class)
