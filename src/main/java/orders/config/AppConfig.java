@@ -2,7 +2,6 @@ package orders.config;
 
 import lombok.Getter;
 import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.env.EnvScalarConstructor;
 
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -10,16 +9,21 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Конфигурация стенда из application.yml. Разбирается один раз за прогон.
- * Значения вида ${ENV_VAR} подставляются из переменных окружения.
+ * Значения вида ${ENV_VAR} берутся из переменных окружения, а если там их нет —
+ * из файла .env в корне проекта. Приоритет у окружения: в CI значения приходят
+ * из секретов, и файл не должен их перебивать.
  */
 @Getter
 public final class AppConfig {
 
     private static final String RESOURCE = "application.yml";
     private static final Path FILE = Path.of("src", "main", "resources", RESOURCE);
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([A-Za-z_][A-Za-z0-9_]*)}");
 
     private static volatile AppConfig instance;
 
@@ -61,10 +65,8 @@ public final class AppConfig {
     }
 
     private static Map<String, Object> load() {
-        Yaml yaml = new Yaml(new EnvScalarConstructor());
-        yaml.addImplicitResolver(EnvScalarConstructor.ENV_TAG, EnvScalarConstructor.ENV_FORMAT, "$");
         try (InputStream is = open()) {
-            return yaml.load(is);
+            return new Yaml().load(is);
         } catch (IOException e) {
             throw new IllegalStateException("Не удалось прочитать " + RESOURCE, e);
         }
@@ -89,7 +91,26 @@ public final class AppConfig {
             throw new IllegalStateException("В " + RESOURCE + " нет секции '" + section + "'");
         }
         Object value = ((Map<String, Object>) node).get(key);
-        return value == null ? null : String.valueOf(value);
+        return value == null ? null : resolve(String.valueOf(value));
+    }
+
+    /**
+     * Подстановка ${VAR}. Ненайденное значение остаётся плейсхолдером —
+     * его поймает проверка ниже и назовёт по имени.
+     */
+    private String resolve(String value) {
+        Matcher matcher = PLACEHOLDER.matcher(value);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            String found = System.getenv(name);
+            if (found == null) {
+                found = DotEnv.get(name);
+            }
+            matcher.appendReplacement(result, Matcher.quoteReplacement(found == null ? matcher.group() : found));
+        }
+        matcher.appendTail(result);
+        return result.toString();
     }
 
     /**
@@ -105,7 +126,7 @@ public final class AppConfig {
         check(missing, "sftp.password", sftp.password());
         if (!missing.isEmpty()) {
             throw new IllegalStateException("Не заданы значения конфигурации:" + missing
-                    + ". Проверьте переменные окружения, список — в .env.example");
+                    + ". Скопируйте .env.example в .env или задайте переменные окружения");
         }
     }
 
