@@ -1,5 +1,7 @@
 # Демо-стенд автотестов: интернет-заказы
 
+[![tests](https://github.com/PaulSSmirnov/orders-demo/actions/workflows/tests.yml/badge.svg)](https://github.com/PaulSSmirnov/orders-demo/actions/workflows/tests.yml)
+
 Учебный проект: автотесты сервиса обработки заказов, полностью работающие на локальной машине.
 Все внешние системы заменены заглушками, поэтому стенд поднимается одной командой и не требует
 доступа к чужой инфраструктуре.

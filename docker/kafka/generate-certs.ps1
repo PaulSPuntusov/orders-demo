@@ -7,9 +7,17 @@ $ErrorActionPreference = "Stop"
 $pass       = "demopass"
 $validity   = 3650
 $serverDir  = Join-Path $PSScriptRoot "certs"          # монтируется в контейнер Kafka
-$clientDir  = Join-Path $PSScriptRoot "..\..\certs"    # используется тестами (KAFKA_*_LOCATION)
+$clientDir  = Join-Path $PSScriptRoot "../../certs"    # используется тестами (KAFKA_*_LOCATION)
 
-$keytool = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME "bin\keytool.exe" } else { "keytool" }
+# keytool берём из JAVA_HOME — имя файла зависит от ОС, поэтому пробуем оба.
+# Скрипт запускается и на Windows, и на Linux-раннере GitHub Actions через pwsh.
+$keytool = "keytool"
+if ($env:JAVA_HOME) {
+    foreach ($candidate in @("bin/keytool.exe", "bin/keytool")) {
+        $path = Join-Path $env:JAVA_HOME $candidate
+        if (Test-Path $path) { $keytool = $path; break }
+    }
+}
 if (-not (Get-Command $keytool -ErrorAction SilentlyContinue)) {
     throw "Не найден keytool. Задайте JAVA_HOME или добавьте keytool в PATH."
 }
